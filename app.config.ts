@@ -5,7 +5,7 @@ export default (): ExpoConfig => {
   return {
     name: "Stebbins",
     slug: "stebbins-cold-canyon-reserve-app",
-    version: "2.0.2",
+    version: "2.2.0",
     orientation: "portrait",
     icon: "./assets/images/icon.png",
     scheme: "stebbinsapp",

@@ -4,6 +4,9 @@ Small bugs found while migrating the app to the PocketBase backend (`../stebbins
 `pocketbase-migration` branch. "Also on main" means the bug ships in the current production app.
 Add new entries at the top of the relevant section.
 
+**Priority:** get the migration working first, make it pretty after. Open items that don't block the
+migration stay here until then.
+
 ## Fixed
 
 ### JPEG conversion never ran; photo location not visible to admins
@@ -65,9 +68,15 @@ Add new entries at the top of the relevant section.
 
 ## Open
 
-- **Android report photos have no GPS.** Android 10+ strips location from photos given to apps that
-  don't hold `ACCESS_MEDIA_LOCATION`, which `app.config.ts` doesn't request. The Android photo picker
-  may also strip it. Needs testing on a device with a geotagged photo. Also on main.
+- **Android report photos have no GPS.** Confirmed on a Moto G Power 5G (2024): the upload is intact
+  (make, model, capture time kept) but the GPS tags arrive zeroed, so `location` stays empty. Android's
+  photo picker redacts location by design. `ACCESS_MEDIA_LOCATION` alone doesn't help, because
+  `expo-image-picker` goes through the picker and never asks for the original file. Ways around it:
+  `expo-media-library` + `ACCESS_MEDIA_LOCATION` (needs broad photo-library access, which Play policy
+  restricts), or the newer picker "include location" opt-in once Expo supports it. Also on main.
+  **Decision (2026-11-29):** accepted for now. Android reports go out without photo location, same as
+  today. Revisit when `expo-image-picker` supports the picker's location opt-in. If a rough position
+  is needed sooner, record the device location at submit time, labelled "submitted from".
 - **Restored drafts mark every file as `type: 'image'`** (`app/(tabs)/report.tsx`), including videos.
   Also on main.
 - **"Map Updated" alert shows when the download starts, not when it finishes.** `checkMapForUpdate`
@@ -84,7 +93,12 @@ Add new entries at the top of the relevant section.
 
 ## Before release
 
-- Bump the app version (2.0.2 → 2.1.0) so installed apps wipe their Directus-era cache.
-- `.env`: change `EXPO_PUBLIC_API_URL` to `https://stebbins-app-admin.drew-bit.com/api` and remove
-  `EXPO_PUBLIC_API_KEY`.
+- ~~Bump the app version~~ Done: 2.2.0 (`app.config.ts`, `package.json`). It stays 2.2.0 until this
+  branch ships, and the new version makes installed apps wipe their Directus-era cache.
+- `.env` **and the `production` env block in `eas.json`** (EAS production builds read env from
+  `eas.json`, not `.env`): change `EXPO_PUBLIC_API_URL` to `https://stebbins-app-admin.drew-bit.com/api`
+  and remove `EXPO_PUBLIC_API_KEY`.
+- Version numbers: `eas.json` uses `appVersionSource: "remote"`, so EAS owns the build numbers (Android
+  versionCode 21 for 2.0.1 on the Play Store). The `versionCode: 9` in `app.config.ts` is stale and
+  only affects local builds. EAS increments the build number; don't edit `versionCode` by hand.
 - Production file storage for report uploads (open decision in `stebbins-admin/docs/deployment.md`).
