@@ -1,3 +1,4 @@
+import { File, UploadType } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 
 export interface ContactInfo {
@@ -15,40 +16,45 @@ export interface ReportData {
   phone_number: string;
 }
 
+// "lat, lon" from the picker's EXIF, or '' if the photo has no GPS data. iOS gives an
+// unsigned GPSLatitude plus GPSLatitudeRef (N/S); Android gives a signed GPSLatitude.
+export const getPhotoLocation = (exif?: Record<string, any> | null): string => {
+  const lat = Number(exif?.GPSLatitude);
+  const lon = Number(exif?.GPSLongitude);
+  if (!exif || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return '';
+  const signedLat = exif.GPSLatitudeRef === 'S' ? -Math.abs(lat) : lat;
+  const signedLon = exif.GPSLongitudeRef === 'W' ? -Math.abs(lon) : lon;
+  return `${signedLat.toFixed(6)}, ${signedLon.toFixed(6)}`;
+};
+
 export const uploadFile = async (
   file: ImagePicker.ImagePickerAsset,
   API_BASE_URL: string,
-  BEARER_TOKEN: string,
   REPORT_FILES_FOLDER_ID: string
 ): Promise<string> => {
-  const formData = new FormData();
-  
   const fileName = file.fileName || `upload_${Date.now()}.${file.mimeType?.split('/')[1] || 'jpg'}`;
   const mimeType = file.mimeType || 'application/octet-stream';
-  
-  formData.append('folder', REPORT_FILES_FOLDER_ID);
 
-  formData.append('file', {
-    uri: file.uri,
-    name: fileName,
-    type: mimeType,
-  } as any);
-
-  const response = await fetch(`${API_BASE_URL}/files`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${BEARER_TOKEN}`,
+  // Expo's fetch can't send React Native's { uri, name, type } FormData parts,
+  // so upload natively. This streams from disk, which keeps large videos out of JS memory.
+  const response = await new File(file.uri).upload(`${API_BASE_URL}/collections/directus_files/records`, {
+    uploadType: UploadType.MULTIPART,
+    fieldName: 'file',
+    mimeType,
+    parameters: {
+      folder: REPORT_FILES_FOLDER_ID,
+      filename_download: fileName,
+      type: mimeType,
+      location: getPhotoLocation(file.exif),
     },
-    body: formData,
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`File upload failed.`);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`File upload failed: ${response.status} - ${response.body}`);
   }
 
-  const json = await response.json();
-  return json.data.id;
+  const json = JSON.parse(response.body);
+  return json.id;
 };
 
 export const createReport = async (
@@ -59,9 +65,8 @@ export const createReport = async (
     email: string;
     phone: string;
   },
-  API_BASE_URL: string,
-  BEARER_TOKEN: string
-): Promise<number> => {
+  API_BASE_URL: string
+): Promise<string> => {
   const payload: ReportData = {
     description: reportData.description,
     first_name: reportData.firstName,
@@ -70,10 +75,9 @@ export const createReport = async (
     phone_number: reportData.phone,
   };
 
-  const response = await fetch(`${API_BASE_URL}/items/report`, {
+  const response = await fetch(`${API_BASE_URL}/collections/report/records`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${BEARER_TOKEN}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(payload),
@@ -85,24 +89,22 @@ export const createReport = async (
   }
 
   const json = await response.json();
-  return json.data.id;
+  return json.id;
 };
 
 export const linkFileToReport = async (
-  reportId: number,
+  reportId: string,
   fileId: string,
-  API_BASE_URL: string,
-  BEARER_TOKEN: string
+  API_BASE_URL: string
 ): Promise<void> => {
   const linkData = {
     report_id: reportId,
     directus_files_id: fileId,
   };
 
-  const response = await fetch(`${API_BASE_URL}/items/report_files`, {
+  const response = await fetch(`${API_BASE_URL}/collections/report_files/records`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${BEARER_TOKEN}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(linkData),
@@ -124,10 +126,9 @@ export const submitCompleteReport = async (
     phone: string;
   },
   API_BASE_URL: string,
-  BEARER_TOKEN: string,
   REPORT_FILES_FOLDER_ID: string,
   onProgress?: (message: string) => void
-): Promise<{ reportId: number; fileCount: number }> => {
+): Promise<{ reportId: string; fileCount: number }> => {
   onProgress?.(`Starting submission with ${files.length} files...`);
   
   // Step 1: Upload all files and get their IDs
@@ -137,7 +138,7 @@ export const submitCompleteReport = async (
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       onProgress?.(`Uploading file ${i + 1}/${files.length}: ${file.fileName}`);
-      const fileId = await uploadFile(file, API_BASE_URL, BEARER_TOKEN, REPORT_FILES_FOLDER_ID);
+      const fileId = await uploadFile(file, API_BASE_URL, REPORT_FILES_FOLDER_ID);
       fileIds.push(fileId);
     }
     onProgress?.('All files uploaded successfully');
@@ -145,13 +146,13 @@ export const submitCompleteReport = async (
 
   // Step 2: Create the report
   onProgress?.('Creating report...');
-  const reportId = await createReport(reportData, API_BASE_URL, BEARER_TOKEN);
+  const reportId = await createReport(reportData, API_BASE_URL);
 
   // Step 3: Link files to report
   if (fileIds.length > 0) {
     onProgress?.('Linking files to report...');
     for (const fileId of fileIds) {
-      await linkFileToReport(reportId, fileId, API_BASE_URL, BEARER_TOKEN);
+      await linkFileToReport(reportId, fileId, API_BASE_URL);
     }
     onProgress?.('All files linked successfully');
   }

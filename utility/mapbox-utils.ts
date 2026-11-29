@@ -38,8 +38,10 @@ export const downloadOfflineMap = async (styleURL: string): Promise<void> => {
       // Progress callback - could be used for progress indicators
     },
     (offlineRegion, err) => {
-      // Error callback
-      if (err) throw new Error(`Offline pack download error: ${err}`);
+      // Error callback. Runs after createPack resolves, outside the try/catch, so
+      // throwing here is an uncaught error (fatal in release builds). A partial pack
+      // still works; missing tiles load online.
+      if (err) console.warn(`Offline pack download error: ${err.message}`);
     });
   } catch (error: any) {
     throw new Error(`Error initiating offline region download: ${error.message}`);

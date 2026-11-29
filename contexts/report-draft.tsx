@@ -17,6 +17,7 @@ export interface ReportDraftData {
     mimeType: string;
     width?: number;
     height?: number;
+    exif?: Record<string, any> | null; // kept for the photo's GPS location
   }>;
   savedAt: number;
 }

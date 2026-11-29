@@ -1,7 +1,7 @@
 import * as Application from 'expo-application';
 import * as FileSystem from 'expo-file-system/legacy';
 import { CachedScreenData, ScreenData } from './api';
-import { API_BASE_URL, BEARER_TOKEN, CACHE_DIR, CDN_URL, IMAGE_FIELD_KEYS, CONCURRENT_IMAGES, getDataFilePath, getImageFilePath } from './api.config';
+import { API_BASE_URL, CACHE_DIR, CDN_URL, IMAGE_FIELD_KEYS, CONCURRENT_IMAGES, getDataFilePath, getImageFilePath } from './api.config';
 
 // --- File System Operations ---
 export const ensureCacheDir = async () => {
@@ -46,64 +46,65 @@ export const performCacheIntegrityCheck = async (): Promise<boolean> => {
     };
 
 // --- API & Image Processing ---
-const fetchFromApi = async (endpoint: string) => {
-    const url = `${API_BASE_URL}${endpoint}`;
-    
-    try {
-        const response = await fetch(url, {
-            headers: { Authorization: `Bearer ${BEARER_TOKEN}` },
-        });
-        
-        if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`HTTP error! status: ${response.status}, body: ${errorText}`);
+
+// PocketBase returns dates as "2025-08-04 12:34:56.789Z", which Hermes can't
+// parse, and stores empty dates as ''. Convert them to ISO strings or null.
+const normalizeDates = (record: any) => {
+    for (const key of ['date_created', 'date_updated']) {
+        if (key in record) {
+            record[key] = record[key] ? String(record[key]).replace(' ', 'T') : null;
         }
-        
-        const result = await response.json();
-        return result.data;
-    } catch (error) {
-        throw error;
     }
+    return record;
 }
 
-export const fetchFullData = async <T extends ScreenData>(endpoint: string): Promise<T | null> => {
-    return await fetchFromApi(endpoint) as T | null;
+const fetchRecords = async (collection: string, params: Record<string, string> = {}): Promise<any[]> => {
+    const query = Object.entries({ perPage: '1000', skipTotal: '1', ...params })
+        .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+        .join('&');
+    const url = `${API_BASE_URL}/collections/${collection}/records?${query}`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`HTTP error! status: ${response.status}, body: ${errorText}`);
+    }
+
+    const result = await response.json();
+    return result.items.map(normalizeDates);
 }
 
-export const fetchMetadata = async (endpoint: string): Promise<{ id: number; date_updated: string }[]> => {
-    return await fetchFromApi(`${endpoint}?fields=id,date_updated`);
+// Image fields are relations to directus_files; expanding them returns the file's filename_disk.
+const EXPAND_IMAGES = { expand: IMAGE_FIELD_KEYS.join(',') };
+
+export const fetchFullData = async <T extends ScreenData>(endpoint: string, isCollection: boolean): Promise<T | null> => {
+    const items = await fetchRecords(endpoint, EXPAND_IMAGES);
+
+    if (endpoint === 'rules') {
+        // Directus served this screen from a custom endpoint: the `rules` singleton
+        // with every `rule` record nested under `rules`.
+        const rules = await fetchRecords('rule', EXPAND_IMAGES);
+        return items[0] ? { ...items[0], rules } as T : null;
+    }
+
+    return (isCollection ? items : items[0] ?? null) as T | null;
 }
 
-export const fetchItemsByIds = async <T>(endpoint: string, ids: (string | number)[]): Promise<T[]> => {
+export const fetchMetadata = async (endpoint: string): Promise<{ id: string; date_updated: string | null }[]> => {
+    return await fetchRecords(endpoint, { fields: 'id,date_updated' });
+}
+
+export const fetchItemsByIds = async <T>(endpoint: string, ids: string[]): Promise<T[]> => {
     if (ids.length === 0) return [];
-    return await fetchFromApi(`${endpoint}?filter[id][_in]=${ids.join(',')}`);
+    const filter = `(${ids.map(id => `id='${id}'`).join('||')})`;
+    return await fetchRecords(endpoint, { ...EXPAND_IMAGES, filter });
 }
 
-const downloadImage = async (screenName: string, imageName: string): Promise<string | undefined> => {
+const downloadImage = async (screenName: string, imageId: string, filename: string): Promise<string | undefined> => {
   try {
-    const localPath = getImageFilePath(screenName, imageName);
-    
-    // Try CDN with common extensions
-    const extensions = ['.jpg', '.jpeg', '.png', '.JPG', '.JPEG'];
-    
-    for (const ext of extensions) {
-      try {
-        const cdnUrl = `${CDN_URL}/${imageName}${ext}`;
-        const cdnResult = await FileSystem.downloadAsync(cdnUrl, localPath);
-        if (cdnResult.status === 200) {
-          return localPath;
-        }
-      } catch {
-        // Continue to next extension
-      }
-    }
-    
-    // Fallback to /assets/ endpoint
-    const downloadResult = await FileSystem.downloadAsync(
-      `${API_BASE_URL}/assets/${imageName}`,
-      localPath,
-      { headers: { Authorization: `Bearer ${BEARER_TOKEN}` } }
-    );
+    const localPath = getImageFilePath(screenName, imageId);
+    const downloadResult = await FileSystem.downloadAsync(`${CDN_URL}/${filename}`, localPath);
     return downloadResult.status === 200 ? localPath : undefined;
   } catch (error) {
     // Image download failed
@@ -114,14 +115,15 @@ const downloadImage = async (screenName: string, imageName: string): Promise<str
 export const processAndCacheImages = async (screenName: string, data: any[], existingImagePaths: Record<string, string> = {}) => {
   await ensureCacheDir();
   const imagePaths = { ...existingImagePaths };
-  const imagesToDownload: { imageId: string, screenName: string }[] = [];
+  const imagesToDownload: { imageId: string, filename: string, screenName: string }[] = [];
   
   const collectImages = (item: any) => {
     if (!item || typeof item !== 'object') return;
 
     for (const key of IMAGE_FIELD_KEYS) {
-      if (item[key] && typeof item[key] === 'string' && !imagePaths[item[key]]) {
-        imagesToDownload.push({ imageId: item[key], screenName });
+      const filename = item.expand?.[key]?.filename_disk;
+      if (item[key] && typeof item[key] === 'string' && filename && !imagePaths[item[key]]) {
+        imagesToDownload.push({ imageId: item[key], filename, screenName });
       }
     }
 
@@ -140,9 +142,9 @@ export const processAndCacheImages = async (screenName: string, data: any[], exi
   }
 
   // Second pass: download images in batches
-  const downloadImageBatch = async (imageBatch: { imageId: string, screenName: string }[]) => {
-    const downloadPromises = imageBatch.map(async ({ imageId, screenName: imgScreenName }) => {
-      const localPath = await downloadImage(imgScreenName, imageId);
+  const downloadImageBatch = async (imageBatch: { imageId: string, filename: string, screenName: string }[]) => {
+    const downloadPromises = imageBatch.map(async ({ imageId, filename, screenName: imgScreenName }) => {
+      const localPath = await downloadImage(imgScreenName, imageId, filename);
       if (localPath) {
         imagePaths[imageId] = localPath;
       }
@@ -158,8 +160,9 @@ export const processAndCacheImages = async (screenName: string, data: any[], exi
 
 // --- Sync Logic ---
 
-export const fetchSingletonMetadata = async (endpoint: string): Promise<{ date_updated: string } | null> => {
-    return await fetchFromApi(`${endpoint}?fields=date_updated`);
+export const fetchSingletonMetadata = async (endpoint: string): Promise<{ date_updated: string | null } | null> => {
+    const items = await fetchRecords(endpoint, { fields: 'date_updated' });
+    return items[0] ?? null;
 }
 
 export const determineSyncActions = (localData: any[], remoteItems: any[]) => {

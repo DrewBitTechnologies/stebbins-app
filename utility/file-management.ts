@@ -16,6 +16,11 @@ export const pickFiles = async (
       allowsEditing: false,
       quality: 1,
       allowsMultipleSelection: true,
+      // Needed to read the photo's GPS position (see getPhotoLocation).
+      exif: true,
+      // iOS: hand over JPEG/H.264 instead of HEIC/HEVC originals, which browsers and
+      // the PocketBase admin can't preview (and whose reported mimeType can be wrong).
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     });
 
     if (result.canceled) {

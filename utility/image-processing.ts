@@ -1,38 +1,5 @@
-import * as ImageManipulator from 'expo-image-manipulator';
-import { writeAsync, readAsync, ExifTags } from '@lodev09/react-native-exify';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert } from 'react-native';
-
-export const convertToJpeg = async (uri: string): Promise<string> => {
-  try {
-    //extract exif metadata from original image
-    let tags: ExifTags | undefined = await readAsync(uri)
-
-    if(tags == undefined){
-      tags = {
-        UserComment: 'No exif data available'
-      }
-    }
-
-    //convert image to jpeg
-    const rendered_img = await ImageManipulator.useImageManipulator(uri).renderAsync()
-    const converted_img = await rendered_img.saveAsync({
-      compress: 0.8,
-      format: ImageManipulator.SaveFormat.JPEG
-    })
-
-    //write original metadata to new jpeg image
-    const result = await writeAsync(converted_img.uri, tags)
-    
-    if(result == undefined){
-      throw new Error('Metadata transfer failed')
-    }
-
-    return result.uri;
-  } catch (error) {
-    return uri; // Return original if conversion fails
-  }
-};
 
 export const validateFileSize = (
   file: ImagePicker.ImagePickerAsset, 
@@ -65,23 +32,9 @@ export const processSelectedFiles = async (
       continue;
     }
     
-    // Convert images to JPEG for compatibility
-    if (selectedFile.type === 'image') {
-      try {
-        const convertedUri = await convertToJpeg(selectedFile.uri);
-        const convertedFile: ImagePicker.ImagePickerAsset = {
-          ...selectedFile,
-          uri: convertedUri,
-          mimeType: 'image/jpeg',
-          fileName: selectedFile.fileName?.replace(/\.(heic|heif|png|webp)$/i, '.jpg') || 'image.jpg'
-        };
-        validFiles.push(convertedFile);
-      } catch (error) {
-        validFiles.push(selectedFile); // Add original if conversion fails
-      }
-    } else {
-      validFiles.push(selectedFile);
-    }
+    // Uploaded unchanged so the photo keeps its EXIF metadata (including GPS). On iOS the
+    // picker already converts HEIC to JPEG (see pickFiles).
+    validFiles.push(selectedFile);
   }
 
   return { validFiles, errors };

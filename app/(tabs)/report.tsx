@@ -1,5 +1,5 @@
 import { ReportData, useScreen } from '@/contexts/api';
-import { API_BASE_URL, BEARER_TOKEN, REPORT_FILES_FOLDER_ID } from '@/contexts/api.config';
+import { API_BASE_URL, REPORT_FILES_FOLDER_ID } from '@/contexts/api.config';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -51,6 +51,7 @@ export default function ReportScreen() {
           mimeType: file.mimeType,
           width: file.width ?? 0,
           height: file.height ?? 0,
+          exif: file.exif,
           assetId: null,
           duration: null,
           type: 'image' as const,
@@ -86,6 +87,7 @@ export default function ReportScreen() {
           mimeType: file.mimeType || '',
           width: file.width,
           height: file.height,
+          exif: file.exif,
         })),
         savedAt: Date.now(),
       };
@@ -249,7 +251,6 @@ export default function ReportScreen() {
           phone: contact.phone,
         },
         API_BASE_URL!,
-        BEARER_TOKEN!,
         REPORT_FILES_FOLDER_ID!
       );
 

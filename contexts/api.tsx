@@ -8,14 +8,14 @@ import { useBatchedUpdates } from '../hooks/useBatchedUpdates';
 
 // --- TYPE DEFINITIONS ---
 export interface HomeData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   reserve_status: string;
   background?: string;
 }
 export interface AboutData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   text: string;
@@ -24,7 +24,7 @@ export interface AboutData {
   background?: string;
 }
 export interface DonateData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   text: string;
@@ -32,13 +32,13 @@ export interface DonateData {
   background?: string;
 }
 export interface GuideData{
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   background?: string;
 }
 export interface GuideDataItem{
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   common_name: string;
@@ -50,7 +50,7 @@ export interface GuideDataItem{
 }
 export type GuideDataItems = GuideDataItem[];
 export interface EmergencyData{
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   contact_1_message: string;
@@ -60,14 +60,14 @@ export interface EmergencyData{
   background?: string;
 }
 export interface Rule {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string | null;
   icon: string;
   text: string;
 }
 export interface RulesData{
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   background?: string;
@@ -75,7 +75,7 @@ export interface RulesData{
   rules: Rule[];
 }
 export interface SafetyData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   background?: string;
@@ -83,7 +83,7 @@ export interface SafetyData {
   safety_bullet_points: string;
 }
 export interface ReportData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   background?: string;
@@ -93,7 +93,7 @@ export interface ReportData {
   description_text: string;
 }
 export interface NatureTrailMarkerData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   latitude: number;
@@ -107,7 +107,7 @@ export interface NatureTrailMarkerData {
   season: string[];
 }
 export interface MileMarkerTrailData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   latitude: number;
@@ -115,7 +115,7 @@ export interface MileMarkerTrailData {
   value: number;
 }
 export interface SafetyMarkerData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string | null;
   description: string;
@@ -126,7 +126,7 @@ export interface SafetyMarkerData {
   image: string | null;
 }
 export interface POIMarkerData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string | null;
   description: string | null;
@@ -137,13 +137,13 @@ export interface POIMarkerData {
   image: string | null;
 }
 export interface UpdateData {
-  id: number;
+  id: string;
   date_updated: string;
   update_signal: string;
 }
 
 export interface BrandingData {
-  id: number;
+  id: string;
   date_created: string;
   date_updated: string;
   header_image: string;
@@ -261,7 +261,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
 
     setLoading(screenName, true);
     try {
-      const data = await ApiService.fetchFullData<T>(config.endpoint);
+      const data = await ApiService.fetchFullData<T>(config.endpoint, config.isCollection);
       if (!data) throw new Error("No data received from API.");
 
       const dataArray = Array.isArray(data) ? data : [data];
@@ -293,7 +293,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   const saveLastSyncDate = async (dateString: string) => {
     try {
       const cacheData: CachedScreenData = {
-        data: { id: 0, date_updated: dateString, update_signal: 'sync' } as UpdateData,
+        data: { id: '0', date_updated: dateString, update_signal: 'sync' } as UpdateData,
         lastItemUpdateTimestamp: dateString
       };
       await ApiService.saveToCache('lastSyncDate', cacheData);
@@ -333,7 +333,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     try {
       onProgress?.('Checking for updates...');
       
-      const response = await ApiService.fetchFullData<UpdateData>('/items/update/');
+      const response = await ApiService.fetchFullData<UpdateData>('update', false);
 
       if (!response) {
         onProgress?.('Failed to check for updates. Running full sync...');
@@ -450,7 +450,7 @@ export function ApiProvider({ children }: { children: ReactNode }) {
             
 
             if (localCache?.data && remoteMetadata && 
-                new Date(localCache.lastItemUpdateTimestamp) >= new Date(remoteMetadata.date_updated)) {
+                new Date(localCache.lastItemUpdateTimestamp) >= new Date(remoteMetadata.date_updated ?? 0)) {
               
               onProgress?.(`[${screenName}] ✅ Cache is up to date.`);
               
